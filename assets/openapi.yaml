@@ -1,0 +1,308 @@
+openapi: 3.0.3
+info:
+  title: Jarvis IA central dashboard API
+  version: 2.3.0
+  description: |
+    Central dashboard of jarvis-sdlc (scripts/sdlc_dashboard.py). Stores the snapshots that runs send and shows them.
+    Plain HTTP; outside one machine it is meant to sit behind a TLS reverse proxy.
+    Two tokens: the write token (ingest, and also reads) and an optional read token. Tokens are never stored in the
+    contract. The sibling files openapi-stats-dashboard.yaml and openapi-slack-bridge.yaml describe the other two servers.
+servers:
+  - url: http://localhost:8780
+    description: Local default (host 127.0.0.1, port 8780; JARVIS_DASHBOARD_HOST / JARVIS_DASHBOARD_PORT)
+tags:
+  - name: ingest
+  - name: read
+  - name: session
+paths:
+  /healthz:
+    get:
+      tags: [read]
+      summary: Liveness check, no token
+      security: []
+      responses:
+        '200':
+          description: Server is up
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok]
+                properties:
+                  ok: {type: boolean, example: true}
+  /:
+    get:
+      tags: [read]
+      summary: Cards page (HTML). Without a valid token it answers 200 with the sign-in page.
+      security:
+        - readBearer: []
+        - readCookie: []
+      responses:
+        '200':
+          description: Cards page, or the sign-in page when the token is missing
+          content:
+            text/html: {schema: {type: string}}
+  /login:
+    get:
+      tags: [session]
+      summary: Same as GET / (cards page when signed in, sign-in page otherwise)
+      security: []
+      responses:
+        '200':
+          description: HTML page
+          content:
+            text/html: {schema: {type: string}}
+    post:
+      tags: [session]
+      summary: Sign in with the access token; sets a cookie that holds a digest of the token
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [token]
+              properties:
+                token: {type: string, format: password, description: Write token or read token}
+                next: {type: string, description: 'Local path to go to afterwards; anything not starting with a single "/" becomes "/"', example: /flow}
+      responses:
+        '303':
+          description: Accepted; Location is the safe next path; Set-Cookie jarvis_dashboard (HttpOnly, SameSite=Lax, 30 days; Secure when X-Forwarded-Proto is https)
+          headers:
+            Location: {schema: {type: string}}
+            Set-Cookie: {schema: {type: string}}
+        '401':
+          description: Token not accepted (answer is delayed to slow down guessing); sign-in page
+          content:
+            text/html: {schema: {type: string}}
+  /flow:
+    get:
+      tags: [read]
+      summary: Flow page (HTML, same screen as the local dashboard)
+      security:
+        - readBearer: []
+        - readCookie: []
+      parameters:
+        - {$ref: '#/components/parameters/sid'}
+        - {$ref: '#/components/parameters/flow'}
+        - {$ref: '#/components/parameters/task'}
+      responses:
+        '200':
+          description: Flow page, or the sign-in page when the token is missing
+          content:
+            text/html: {schema: {type: string}}
+        '500':
+          description: Page file not found on the server
+          content:
+            application/json: {schema: {type: string}}
+  /api/cards:
+    get:
+      tags: [read]
+      summary: List of jarvis-sdlc cards, newest first
+      security:
+        - readBearer: []
+        - readCookie: []
+      responses:
+        '200':
+          description: Cards
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CardList'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /api/card:
+    get:
+      tags: [read]
+      summary: One card record (result and last events)
+      security:
+        - readBearer: []
+        - readCookie: []
+      parameters:
+        - {name: company, in: query, required: true, schema: {type: string}, example: acme}
+        - {name: key, in: query, required: true, schema: {type: string}, description: Card key, case-insensitive, example: ABC-123}
+      responses:
+        '200':
+          description: Card record
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CardRecord'}
+        '404':
+          description: Card not found
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /api/state:
+    get:
+      tags: [read]
+      summary: State of the flow page (the flows asked for, or the most recent ones)
+      security:
+        - readBearer: []
+        - readCookie: []
+      parameters:
+        - {$ref: '#/components/parameters/sid'}
+        - {$ref: '#/components/parameters/flow'}
+        - {$ref: '#/components/parameters/task'}
+      responses:
+        '200':
+          description: State
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/FlowState'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /events:
+    get:
+      tags: [read]
+      summary: Server-sent events with the same state as /api/state; one `state` event per change and a ping comment every 15 s
+      security:
+        - readBearer: []
+        - readCookie: []
+      parameters:
+        - {$ref: '#/components/parameters/sid'}
+        - {$ref: '#/components/parameters/flow'}
+        - {$ref: '#/components/parameters/task'}
+      responses:
+        '200':
+          description: 'Event stream (event name state, data is the FlowState JSON)'
+          content:
+            text/event-stream: {schema: {type: string}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /api/ingest:
+    post:
+      tags: [ingest]
+      summary: Store one snapshot, a card (kind sdlc) or a flow (kind stats)
+      security:
+        - writeBearer: []
+      requestBody:
+        required: true
+        description: JSON object, at most 8 MiB
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - {$ref: '#/components/schemas/IngestSdlc'}
+                - {$ref: '#/components/schemas/IngestStats'}
+              discriminator:
+                propertyName: kind
+                mapping:
+                  sdlc: '#/components/schemas/IngestSdlc'
+                  stats: '#/components/schemas/IngestStats'
+      responses:
+        '200':
+          description: Stored
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: {type: boolean, example: true}
+        '400':
+          description: Not JSON, not an object, bad company id, bad card key or missing snapshot, or unknown kind
+          content:
+            application/json: {schema: {$ref: '#/components/schemas/Error'}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '413':
+          description: Body empty or larger than 8 MiB
+          content:
+            application/json: {schema: {$ref: '#/components/schemas/Error'}}
+components:
+  securitySchemes:
+    writeBearer:
+      type: http
+      scheme: bearer
+      description: Write token (JARVIS_DASHBOARD_TOKEN, at least 16 characters); compared in constant time after hashing
+    readBearer:
+      type: http
+      scheme: bearer
+      description: Read token (JARVIS_DASHBOARD_READ_TOKEN) or the write token
+    readCookie:
+      type: apiKey
+      in: cookie
+      name: jarvis_dashboard
+      description: Digest of the token, set by POST /login
+  parameters:
+    sid: {name: sid, in: query, required: false, schema: {type: string}, description: Session id of the flow}
+    flow: {name: flow, in: query, required: false, schema: {type: string}, description: Exact flow key}
+    task: {name: task, in: query, required: false, schema: {type: string}, description: 'Feature, as <Project>/<ID_Task>'}
+  responses:
+    Unauthorized:
+      description: Token required (WWW-Authenticate Bearer)
+      headers:
+        WWW-Authenticate: {schema: {type: string, example: Bearer}}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error: {type: string}
+    IngestSdlc:
+      type: object
+      required: [kind, company, key, result]
+      properties:
+        kind: {type: string, enum: [sdlc]}
+        company: {type: string, pattern: '^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$', example: acme}
+        key: {type: string, pattern: '^[A-Za-z][A-Za-z0-9_]{0,31}-[0-9]{1,9}$', description: Card key (stored upper-case), example: ABC-123}
+        project: {type: string, nullable: true}
+        result: {type: object, description: 'Contents of the card result.json (status, stage, command, tool, stop, question, stages, started_at, updated_at)', additionalProperties: true}
+        events: {type: array, description: 'Tail of events.jsonl; the server keeps the last 200', items: {type: object, additionalProperties: true}}
+        sent: {type: number, description: Unix time at the sender}
+    IngestStats:
+      type: object
+      required: [kind, company, key, snapshot]
+      properties:
+        kind: {type: string, enum: [stats]}
+        company: {type: string, example: acme}
+        key: {type: string, maxLength: 300, description: Flow key}
+        snapshot: {type: object, description: Consolidated statistics of one flow, as the local page shows it, additionalProperties: true}
+        sent: {type: number}
+    CardSummary:
+      type: object
+      properties:
+        company: {type: string}
+        key: {type: string}
+        project: {type: string, nullable: true}
+        status: {type: string, nullable: true}
+        stage: {type: string, nullable: true}
+        command: {type: string, nullable: true}
+        tool: {type: string, nullable: true}
+        stop: {type: string, nullable: true}
+        question: {type: string, nullable: true}
+        started_at: {nullable: true}
+        updated_at: {nullable: true}
+        received: {type: number, description: Unix time the server received it}
+        stages:
+          type: array
+          items:
+            type: object
+            properties:
+              name: {type: string}
+              status: {type: string}
+    CardList:
+      type: object
+      properties:
+        version: {type: integer}
+        cards:
+          type: array
+          items: {$ref: '#/components/schemas/CardSummary'}
+    CardRecord:
+      type: object
+      properties:
+        key: {type: string}
+        company: {type: string}
+        project: {type: string, nullable: true}
+        result: {type: object, additionalProperties: true}
+        events: {type: array, items: {type: object, additionalProperties: true}}
+        received: {type: number}
+    FlowState:
+      type: object
+      properties:
+        version: {type: integer}
+        generated: {type: string}
+        base: {type: string}
+        central: {type: boolean, example: true}
+        sessions: {type: object, additionalProperties: {type: string}, description: session id to flow key}
+        tasks: {type: array, maxItems: 30, items: {type: object, additionalProperties: true}}
+        router: {nullable: true}

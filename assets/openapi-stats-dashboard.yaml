@@ -1,0 +1,87 @@
+openapi: 3.0.3
+info:
+  title: Jarvis IA local statistics dashboard API
+  version: 2.3.0
+  description: |
+    Local dashboard of the jarvis-dev statistics (scripts/stats_dashboard.py). Starts by itself from the first hook,
+    one instance per machine, listens on 127.0.0.1 only and has no token: every request must carry a Host header of
+    127.0.0.1:<port> or localhost:<port>, otherwise it answers 403 (DNS rebinding protection). Only GET is handled.
+servers:
+  - url: http://127.0.0.1:8765
+    description: Local; the first free port from 8765 (JARVIS_STATS_PORT, 20 tries)
+paths:
+  /:
+    get:
+      summary: Dashboard page (HTML) with the default language injected
+      responses:
+        '200': {description: HTML page, content: {text/html: {schema: {type: string}}}}
+        '403': {$ref: '#/components/responses/HostNotAllowed'}
+  /api/state:
+    get:
+      summary: Current state of the monitor
+      responses:
+        '200':
+          description: State
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/State'}
+        '403': {$ref: '#/components/responses/HostNotAllowed'}
+  /events:
+    get:
+      summary: Server-sent events; one `state` event per change, a ping comment every 15 s
+      responses:
+        '200': {description: Event stream, content: {text/event-stream: {schema: {type: string}}}}
+        '403': {$ref: '#/components/responses/HostNotAllowed'}
+  /api/geral:
+    get:
+      summary: General summary of one company (read from the stored summary, or rebuilt)
+      parameters:
+        - {name: empresa, in: query, required: true, schema: {type: string}, description: Company id, example: acme}
+        - {name: atualizar, in: query, required: false, schema: {type: string, enum: ['1']}, description: '1 = rebuild instead of reading the stored summary'}
+      responses:
+        '200': {description: Summary, content: {application/json: {schema: {type: object, additionalProperties: true}}}}
+        '400': {description: empresa missing or not a company id, content: {application/json: {schema: {$ref: '#/components/schemas/Erro'}}}}
+        '404': {description: Unknown company or invalid configuration, content: {application/json: {schema: {$ref: '#/components/schemas/Erro'}}}}
+        '403': {$ref: '#/components/responses/HostNotAllowed'}
+  /geral-arquivo:
+    get:
+      summary: statistics.md / statistics_vN.md/.json of one feature listed in the general summary
+      parameters:
+        - {name: empresa, in: query, required: true, schema: {type: string}}
+        - {name: task, in: query, required: true, schema: {type: string}, description: Feature key in the summary}
+        - {name: nome, in: query, required: true, schema: {type: string, pattern: '^statistics(_v\d+)?\.(md|json)$'}}
+      responses:
+        '200': {description: File, content: {text/plain: {schema: {type: string}}, application/json: {schema: {type: object}}}}
+        '404': {description: File not found, content: {text/plain: {schema: {type: string}}}}
+        '403': {$ref: '#/components/responses/HostNotAllowed'}
+  /artifact:
+    get:
+      summary: A feature artifact (or, with root=docs, a jarvis-docs artifact) of a known flow
+      parameters:
+        - {name: key, in: query, required: true, schema: {type: string}, description: Flow key}
+        - {name: file, in: query, required: true, schema: {type: string}, description: 'Relative path; .md .json .jsonl .txt (docs: also .yaml .yml .png)'}
+        - {name: root, in: query, required: false, schema: {type: string, enum: [docs]}}
+      responses:
+        '200': {description: File content, content: {text/plain: {schema: {type: string}}}}
+        '404': {description: Artifact not found, content: {text/plain: {schema: {type: string}}}}
+        '403': {$ref: '#/components/responses/HostNotAllowed'}
+components:
+  responses:
+    HostNotAllowed:
+      description: Host header is not 127.0.0.1:<port> or localhost:<port>
+      content:
+        text/plain: {schema: {type: string, example: host not allowed}}
+  schemas:
+    Erro:
+      type: object
+      properties:
+        erro: {type: string}
+    State:
+      type: object
+      properties:
+        version: {type: integer}
+        generated: {type: string}
+        base: {type: string, description: Artifacts base directory}
+        sessions: {type: object, additionalProperties: {type: string}}
+        tasks: {type: array, maxItems: 30, items: {type: object, additionalProperties: true}}
+        router: {nullable: true, type: object, additionalProperties: true}

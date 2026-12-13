@@ -1,0 +1,73 @@
+openapi: 3.0.3
+info:
+  title: Jarvis IA Slack bridge API
+  version: 2.3.0
+  description: |
+    Slack Events API receiver of jarvis-sdlc (setups/slack/bridge.py). Turns app_mention events in the configured channel
+    into GitHub repository_dispatch requests. One bridge serves one company. Secrets come from the environment and are
+    not part of this contract.
+servers:
+  - url: http://localhost:8790
+    description: Local default (host 127.0.0.1, port 8790; BRIDGE_HOST / BRIDGE_PORT)
+paths:
+  /healthz:
+    get:
+      summary: Liveness check (exact path, no query string)
+      responses:
+        '200': {description: Up, content: {text/plain: {schema: {type: string, example: ok}}}}
+  /slack/events:
+    post:
+      summary: Slack Events API endpoint (url_verification and event_callback)
+      security:
+        - slackSignature: []
+      parameters:
+        - {name: X-Slack-Request-Timestamp, in: header, required: true, schema: {type: string}, description: Unix seconds; older than 5 minutes is refused}
+        - {name: X-Slack-Signature, in: header, required: true, schema: {type: string}, description: 'v0=HMAC-SHA256 of "v0:<timestamp>:<body>" with the signing secret'}
+      requestBody:
+        required: true
+        description: JSON, at most 1 MiB
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - {$ref: '#/components/schemas/UrlVerification'}
+                - {$ref: '#/components/schemas/EventCallback'}
+      responses:
+        '200':
+          description: Accepted. For url_verification the body is the challenge; for event_callback the body is empty and the event is handled in a background thread.
+          content:
+            application/json: {schema: {type: object, properties: {challenge: {type: string}}}}
+            text/plain: {schema: {type: string}}
+        '400': {description: Body is not JSON or not an object, content: {text/plain: {schema: {type: string}}}}
+        '401': {description: Invalid or stale signature, content: {text/plain: {schema: {type: string, example: invalid signature}}}}
+        '413': {description: Body empty or larger than 1 MiB, content: {text/plain: {schema: {type: string}}}}
+components:
+  securitySchemes:
+    slackSignature:
+      type: apiKey
+      in: header
+      name: X-Slack-Signature
+      description: Together with X-Slack-Request-Timestamp
+  schemas:
+    UrlVerification:
+      type: object
+      required: [type, challenge]
+      properties:
+        type: {type: string, enum: [url_verification]}
+        challenge: {type: string}
+    EventCallback:
+      type: object
+      required: [type, event_id, event]
+      properties:
+        type: {type: string, enum: [event_callback]}
+        event_id: {type: string, description: Used to handle each event once (last 500 kept)}
+        event:
+          type: object
+          description: Only type app_mention without bot_id or subtype, in the configured channel, from a user id, is acted on
+          properties:
+            type: {type: string, example: app_mention}
+            channel: {type: string, example: C0123ABCD}
+            user: {type: string, example: U0123ABCD}
+            ts: {type: string, example: '1700000000.000100'}
+            thread_ts: {type: string}
+            text: {type: string, example: '<@U0BOT> plan ABC-123'}
