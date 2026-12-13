@@ -777,7 +777,7 @@ Every rule of the Business rules catalog is explained below, grouped by theme. T
 
 **Example**: Illustrative. Passes: 2 tasks, 2 recorded commits, last check at the fast-tests level passed, nothing left uncommitted. Does not pass: the last check run was only the quick check.
 
-**Status**: In force; checked automatically by the system (and described to the assistant).
+**Status**: In force; partly checked automatically (the completion check), partly an instruction to the assistant (the compact flow's steps).
 
 **Related rules**: BR-070.
 
@@ -825,7 +825,7 @@ Every rule of the Business rules catalog is explained below, grouped by theme. T
 
 **What happens when it is not met**: Not a refusal: the result is a plan saying what to create, update or keep.
 
-**Example**: Illustrative. Passes: the architecture document was updated 10 days ago and the code changed 2 days after that, so 8 days ago - past the 4-day grace period, it is updated. Does not pass: a document updated 46 days ago cannot be kept; it must be updated.
+**Example**: Illustrative. Passes (kept): the architecture document was updated 2 days ago and the code has changed since - within the 4-day grace period, so it is kept. Does not pass: the document was updated 10 days ago and the code has changed since - 10 days is past the grace period, so it is updated; a document updated 46 days ago is also updated, whatever the code did.
 
 **Status**: In force; checked automatically by the system.
 
@@ -1833,7 +1833,7 @@ Every rule of the Business rules catalog is explained below, grouped by theme. T
 
 #### BR-109 - A guardrails fail is a question, never a block
 
-**What the rule says**: After a stage's check passes, its result is reviewed against the company's guardrails (stages: foundation, specification, plan, tasks, building, validation, delivery and fix). A fail never blocks by itself: the card stops for a person. An answer starting with "proceed", "accept", "go on" or "continue" (or the Portuguese equivalents) accepts the result; any other answer is taken as the fix instruction.
+**What the rule says**: After a stage's check passes, its result is reviewed against the company's guardrails (stages: foundation, specification, plan, tasks, building, validation, delivery and fix). A fail never blocks by itself: the card stops for a person. An answer starting with "proceed", "accept", "go on" or "continue" (or similar words such as "go ahead", and their Portuguese equivalents) accepts the result; any other answer is taken as the fix instruction.
 
 **Why it exists**: Inferred: the company's rules may need a human judgement, so a person decides between accepting and fixing.
 
@@ -2540,7 +2540,7 @@ Rules: BR-079, BR-080, BR-081.
 1. A new lesson is a candidate with recurrence 1.
 2. Each time a different feature raises the same lesson, recurrence grows by 1. At 2 (the default threshold), the lesson is confirmed.
 3. At every addition or listing, a candidate last seen more than 45 days ago is dropped.
-4. Each time a confirmed lesson proves harmful, its harmful count grows by 1. At 2, it is quarantined and no longer used.
+4. Each time a lesson is reported harmful, its harmful count grows by 1. At 2, it is quarantined and no longer used.
 
 Worked example: a lesson is raised by the discount feature on 1 March (candidate, recurrence 1). The shipping feature raises it on 20 March (recurrence 2): confirmed. It is later reported harmful on 5 May and again on 12 May: quarantined. A different candidate, last seen on 1 March, is dropped at the first listing after 15 April (more than 45 days later).
 
@@ -2630,7 +2630,7 @@ There are no business documents separate from the system for these rules, so no 
 
 9. **Some rules are not checked over time.** Earlier document versions must never be edited (BR-010) and published identifiers must never change (BR-090), but no check compares versions over time. Risk: history or traceability can be broken without warning.
 
-10. **Fails from the company's reviewers never block.** A fail from the company's guardrails or custom agent is a question, never a block, and a missing reviewer is only "missing" (BR-036, BR-037, BR-109). Risk: the person may accept a fail in a hurry; a deleted reviewer definition silently stops the company's own review.
+10. **Fails from the company's reviewers never block.** A fail from the company's guardrails or custom agent is a question, never a block, and a missing reviewer is only "missing" (BR-036, BR-037, BR-109). Risk: the person may accept a fail in a hurry; a reviewer definition that was deleted is only reported as "missing" with a warning, and the company's own review no longer takes place.
 
 11. **Lower test counts can be accepted with a reason.** Giving a reason resets the reference number of tests (BR-061). Risk: a removed test is accepted for good; the reason is recorded but nobody is asked to approve it.
 
